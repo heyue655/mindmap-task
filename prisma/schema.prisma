@@ -1,0 +1,422 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────
+// M-08 部门管理
+// ─────────────────────────────────────────
+/// 部门表，支持无限层级树形结构
+model Department {
+  /// 主键，自增 INT
+  id        Int      @id @default(autoincrement())
+  /// 部门名称
+  name      String
+  /// 部门编码，可为空
+  code      String?
+  /// 上级部门 ID，根部门为 NULL
+  parentId  Int?
+  parent    Department?  @relation("DeptTree", fields: [parentId], references: [id])
+  children  Department[] @relation("DeptTree")
+  users     User[]
+  roles     Role[]
+  /// 记录创建时间（北京时间）
+  createdAt DateTime @default(now())
+  /// 记录最后更新时间（北京时间）
+  updatedAt DateTime @updatedAt
+
+  @@map("departments")
+}
+
+// ─────────────────────────────────────────
+// M-09 权限管理 - 角色
+// ─────────────────────────────────────────
+/// 角色表，用于权限控制
+model Role {
+  /// 主键，自增 INT
+  id           Int        @id @default(autoincrement())
+  /// 角色名称
+  name         String
+  /// 所属部门 ID，NULL 表示全局角色
+  departmentId Int?
+  department   Department? @relation(fields: [departmentId], references: [id])
+  /// 操作权限 JSON: { "task": ["create","edit","delete","assign"], "user": ["view","manage"], ... }
+  permissions  Json       @default("{}")
+  /// 数据权限范围: SELF | DEPARTMENT | SUB_DEPT | ALL
+  dataScope    String     @default("SELF")
+  userRoles    UserRole[]
+  /// 记录创建时间（北京时间）
+  createdAt    DateTime   @default(now())
+  /// 记录最后更新时间（北京时间）
+  updatedAt    DateTime   @updatedAt
+
+  @@map("roles")
+}
+
+/// 用户角色关联表（多对多）
+model UserRole {
+  /// 用户 ID
+  userId Int
+  /// 角色 ID
+  roleId Int
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+// ─────────────────────────────────────────
+// M-01 用户与认证
+// M-02 用户层级体系
+// ─────────────────────────────────────────
+/// 用户表，包含认证信息、个人信息及组织层级关系
+model User {
+  /// 主键，自增 INT
+  id           Int      @id @default(autoincrement())
+  /// 姓名
+  name         String
+  /// 工号，全局唯一
+  employeeId   String   @unique
+  /// 性别: male | female | other
+  gender       String?
+  /// 岗位名称
+  position     String?
+  /// 登录邮箱，全局唯一
+  email        String   @unique
+  /// 登录密码（bcrypt 哈希）
+  password     String
+  /// 所属部门 ID
+  departmentId Int?
+  department   Department? @relation(fields: [departmentId], references: [id])
+  /// 直属上级用户 ID，根用户为 NULL
+  managerId    Int?
+  manager      User?    @relation("UserHierarchy", fields: [managerId], references: [id])
+  subordinates User[]   @relation("UserHierarchy")
+  userRoles         UserRole[]
+  mindMapNodes      MindMapNode[]
+  mindMaps          MindMap[]
+  createdTasks      Task[]       @relation("TaskCreator")
+  assignedTasks     Task[]       @relation("TaskAssignee")
+  taskAssignments   TaskAssignee[]
+  notifications     Notification[]
+  approvalRequests  ApprovalRequest[] @relation("ApprovalRequester")
+  approvalReviews   ApprovalRequest[] @relation("ApprovalReviewer")
+  collaboratingTasks TaskCollaborator[]
+  taskFeedback       TaskFeedback[]
+  watchedTasks       TaskWatch[]
+  todos              Todo[]
+  /// 记录创建时间（北京时间）
+  createdAt    DateTime @default(now())
+  /// 记录最后更新时间（北京时间）
+  updatedAt    DateTime @updatedAt
+
+  @@map("users")
+}
+
+// ─────────────────────────────────────────
+// M-03 思维导图
+// ─────────────────────────────────────────
+/// 思维导图表，一个用户可拥有多张命名导图
+model MindMap {
+  /// 主键，自增 INT
+  id        Int            @id @default(autoincrement())
+  /// 所属用户 ID
+  userId    Int
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// 导图名称，如"2025年度计划"
+  name      String
+  /// 关联年份，用于甘特图时间轴
+  year      Int
+  /// 导图模板类型：yearly=年度计划, blank=空白, org=组织架构, project=项目推进
+  template  String         @default("yearly") @db.VarChar(20)
+  /// 是否为系统默认导图（新用户自动创建），默认导图不允许删除
+  isDefault Boolean        @default(false)
+  /// 记录创建时间（北京时间）
+  createdAt DateTime       @default(now())
+  nodes     MindMapNode[]
+
+  @@map("mind_maps")
+}
+
+/// 思维导图节点表，支持无限层级树形结构
+model MindMapNode {
+  /// 主键，自增 INT
+  id       Int     @id @default(autoincrement())
+  /// 所属用户 ID
+  userId   Int
+  user     User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// 所属导图 ID（为空表示旧版年度导图，向后兼容）
+  mindMapId Int?
+  mindMap   MindMap? @relation(fields: [mindMapId], references: [id], onDelete: Cascade)
+  /// 父节点 ID，根节点为 NULL
+  parentId Int?
+  parent   MindMapNode?  @relation("NodeTree", fields: [parentId], references: [id])
+  children MindMapNode[] @relation("NodeTree")
+  /// 节点标题
+  title    String
+  /// 节点类型: root | quarter | month | custom
+  type     String  @default("custom")
+  /// 所属年份
+  year     Int
+  /// 节点在父节点下的排序序号
+  order    Int     @default(0)
+  /// 绑定的任务 ID（节点转任务后赋值）
+  taskId   Int?
+  task     Task?   @relation(fields: [taskId], references: [id])
+  /// 节点附图 URL（相对路径，如 /uploads/mindmap/xxx.jpg），可为空；已被 attachments 字段取代，保留向后兼容
+  imageUrl String?
+  /// 节点附件列表，JSON 字符串，格式 [{url,name,type}]，可为空
+  attachments String?  @db.Text
+  /// React Flow 画布 X 坐标
+  posX     Float   @default(0)
+  /// React Flow 画布 Y 坐标
+  posY     Float   @default(0)
+  /// 记录创建时间（北京时间）
+  createdAt DateTime @default(now())
+  /// 记录最后更新时间（北京时间）
+  updatedAt DateTime @updatedAt
+
+  @@map("mind_map_nodes")
+}
+
+// ─────────────────────────────────────────
+// M-04 任务管理
+// ─────────────────────────────────────────
+/// 任务表，核心业务实体
+model Task {
+  /// 主键，自增 INT
+  id          Int      @id @default(autoincrement())
+  /// 任务标题
+  title       String
+  /// 任务描述（长文本）
+  description String?  @db.Text
+  /// 优先级: low | medium | high | urgent
+  priority    String   @default("medium")
+  /// 状态: pending | in_progress | done
+  status      String   @default("pending")
+  /// 进度百分比 0-100
+  progress    Int      @default(0)
+  /// 计划开始时间（北京时间）
+  startDate   DateTime?
+  /// 计划截止时间（北京时间）
+  endDate     DateTime?
+  /// 创建人用户 ID
+  creatorId   Int
+  creator     User     @relation("TaskCreator", fields: [creatorId], references: [id])
+  /// 负责人用户 ID，可为空
+  assigneeId  Int?
+  assignee    User?    @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  /// 钉钉日程同步后的事件 ID
+  dingTalkEventId String?
+  nodes       MindMapNode[]
+  assignees        TaskAssignee[]
+  approvalRequests ApprovalRequest[]
+  collaborators    TaskCollaborator[]
+  feedback         TaskFeedback[]
+  watchers         TaskWatch[]
+  /// 记录创建时间（北京时间）
+  createdAt   DateTime @default(now())
+  /// 记录最后更新时间（北京时间）
+  updatedAt   DateTime @updatedAt
+
+  @@map("tasks")
+}
+
+// ─────────────────────────────────────────
+// M-06 消息通知
+// ─────────────────────────────────────────
+/// 消息通知表
+model Notification {
+  /// 主键，自增 INT
+  id        Int      @id @default(autoincrement())
+  /// 接收通知的用户 ID
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// 通知类型: task_assigned | approval_requested | approval_approved | approval_rejected
+  type      String
+  /// 通知标题
+  title     String
+  /// 通知正文
+  content   String
+  /// 是否已读
+  isRead    Boolean  @default(false)
+  /// 关联的业务 ID（taskId 或 approvalId）
+  relatedId Int?
+  /// 记录创建时间（北京时间）
+  createdAt DateTime @default(now())
+
+  @@map("notifications")
+}
+
+// ─────────────────────────────────────────
+// M-05 个人待办
+// ─────────────────────────────────────────
+/// 个人待办表
+model Todo {
+  /// 主键，自增 INT
+  id          Int      @id @default(autoincrement())
+  /// 所属用户 ID
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// 待办标题
+  title       String
+  /// 待办描述（长文本）
+  description String?  @db.Text
+  /// 状态: PENDING | IN_PROGRESS | DONE
+  status      String   @default("PENDING")
+  /// 优先级: LOW | MEDIUM | HIGH
+  priority    String   @default("MEDIUM")
+  /// 截止时间（北京时间）
+  dueDate     DateTime?
+  /// 记录创建时间（北京时间）
+  createdAt   DateTime @default(now())
+  /// 记录最后更新时间（北京时间）
+  updatedAt   DateTime @updatedAt
+
+  @@map("todos")
+}
+
+// ─────────────────────────────────────────
+// M-07 审批流程
+// ─────────────────────────────────────────
+/// 审批申请表
+model ApprovalRequest {
+  /// 主键，自增 INT
+  id            Int      @id @default(autoincrement())
+  /// 关联任务 ID
+  taskId        Int
+  task          Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  /// 申请人用户 ID
+  requesterId   Int
+  requester     User     @relation("ApprovalRequester", fields: [requesterId], references: [id])
+  /// 审批人用户 ID
+  approverId    Int
+  approver      User     @relation("ApprovalReviewer", fields: [approverId], references: [id])
+  /// 审批类型: TASK_COMPLETE | TASK_EXTEND | TASK_MODIFICATION_REQUEST
+  type          String   @default("TASK_COMPLETE")
+  /// 申请修改内容 JSON: { field: newValue, ... }
+  changeRequest Json?
+  /// 审批意见
+  comment       String?  @db.Text
+  /// 审批状态: PENDING | APPROVED | REJECTED
+  status        String   @default("PENDING")
+  /// 驳回原因
+  rejectReason  String?  @db.Text
+  /// 记录创建时间（北京时间）
+  createdAt     DateTime @default(now())
+  /// 记录最后更新时间（北京时间）
+  updatedAt     DateTime @updatedAt
+
+  @@map("approval_requests")
+}
+
+// ─────────────────────────────────────────
+// M-04 任务指派人（多对多）
+// ─────────────────────────────────────────
+/// 任务指派人关联表（支持多指派人）
+model TaskAssignee {
+  /// 主键，自增 INT
+  id            Int      @id @default(autoincrement())
+  /// 关联任务 ID
+  taskId        Int
+  task          Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  /// 被指派的用户 ID
+  userId        Int
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// 接受状态: pending | accepted | modification_requested | rejected
+  acceptStatus  String   @default("pending")
+  /// 记录创建时间（北京时间）
+  createdAt     DateTime @default(now())
+  /// 记录最后更新时间（北京时间）
+  updatedAt     DateTime @updatedAt
+
+  @@unique([taskId, userId])
+  @@map("task_assignees")
+}
+
+// ─────────────────────────────────────────
+// M-04 任务协作人
+// ─────────────────────────────────────────
+/// 任务协作人关联表
+model TaskCollaborator {
+  /// 主键，自增 INT
+  id        Int      @id @default(autoincrement())
+  /// 关联任务 ID
+  taskId    Int
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  /// 协作人用户 ID
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// 记录创建时间（北京时间）
+  createdAt DateTime @default(now())
+
+  @@unique([taskId, userId])
+  @@map("task_collaborators")
+}
+
+// ─────────────────────────────────────────
+// M-04 任务反馈
+// ─────────────────────────────────────────
+/// 任务反馈（时间轴日志）表
+model TaskFeedback {
+  /// 主键，自增 INT
+  id        Int      @id @default(autoincrement())
+  /// 关联任务 ID
+  taskId    Int
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  /// 提交反馈的用户 ID
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// 反馈内容（长文本）
+  content     String   @db.Text
+  /// 附件列表，JSON 数组，每项格式：{url, name, type}；null 表示无附件
+  attachments String?  @db.Text
+  /// 记录创建时间（北京时间）
+  createdAt   DateTime @default(now())
+
+  @@map("task_feedback")
+}
+
+// ─────────────────────────────────────────
+// M-06 任务关注
+// ─────────────────────────────────────────
+/// 任务关注（Watch）关联表
+model TaskWatch {
+  /// 主键，自增 INT
+  id        Int      @id @default(autoincrement())
+  /// 关联任务 ID
+  taskId    Int
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  /// 关注者用户 ID
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// 关注时间（北京时间）
+  createdAt DateTime @default(now())
+
+  @@unique([taskId, userId])
+  @@map("task_watches")
+}
+
+// ─────────────────────────────────────────
+// M-10 钉钉配置（系统级，单条记录）
+// ─────────────────────────────────────────
+/// 钉钉集成配置表（全局单条记录）
+model DingTalkConfig {
+  /// 主键，自增 INT
+  id        Int      @id @default(autoincrement())
+  /// 钉钉应用 AppKey
+  appKey    String
+  /// 钉钉应用 AppSecret
+  appSecret String
+  /// 企业 CorpId
+  corpId    String
+  /// 记录最后更新时间（北京时间）
+  updatedAt DateTime @updatedAt
+
+  @@map("dingtalk_config")
+}
