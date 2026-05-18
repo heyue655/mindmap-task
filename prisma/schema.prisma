@@ -330,6 +330,8 @@ model TaskAssignee {
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// 接受状态: pending | accepted | modification_requested | rejected
   acceptStatus  String   @default("pending")
+  /// 指派者在其导图中的源节点 ID，接受任务或级联拖动时用于定位被指派者导图中的正确父节点位置
+  sourceNodeId  Int?
   /// 记录创建时间（北京时间）
   createdAt     DateTime @default(now())
   /// 记录最后更新时间（北京时间）

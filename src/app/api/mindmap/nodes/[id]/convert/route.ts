@@ -45,11 +45,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     });
 
     // 创建多负责人记录（TaskAssignee）
+    // sourceNodeId = 当前被转换的节点 ID，供被指派者接受时定位父节点
     await (prisma as any).taskAssignee.createMany({
       data: allAssigneeIds.map((uid: number) => ({
         taskId: task.id,
         userId: uid,
         acceptStatus: uid === userId ? "accepted" : "pending",
+        sourceNodeId: node.id,
       })),
       skipDuplicates: true,
     });

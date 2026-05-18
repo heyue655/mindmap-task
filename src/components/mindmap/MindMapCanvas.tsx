@@ -569,10 +569,24 @@ export default function MindMapCanvas({ year, mindMapId }: { year: number; mindM
     setDropTargetId(null);
     dropTargetIdRef.current = null;
 
-    if (!draggingId || !currentTarget) {
-      applyDragOverlay(null, null);
+    const revertLayout = () => {
       const { finalNodes, finalEdges } = applyCollapseToFlow(builtNodesRef.current, builtEdgesRef.current, rawNodesRef.current, collapsedIdsRef.current);
       setNodes(finalNodes); setEdges(finalEdges);
+    };
+
+    if (!draggingId || !currentTarget) {
+      applyDragOverlay(null, null);
+      revertLayout();
+      return;
+    }
+
+    // 权限校验：绑定了任务的节点，只有任务创建人可以拖动（修改父节点）
+    const rawNode = rawNodesRef.current.find((n) => String(n.id) === draggingId);
+    if (rawNode?.task && Number(rawNode.task.creatorId) !== Number(user?.id)) {
+      const { toast } = await import("@/store/toast");
+      toast.error("只有任务创建人可以调整此节点的位置");
+      applyDragOverlay(null, null);
+      revertLayout();
       return;
     }
 
@@ -583,11 +597,10 @@ export default function MindMapCanvas({ year, mindMapId }: { year: number; mindM
       await api.patch(`/mindmap/nodes/${draggingId}`, { parentId: newParentIdNum, order: newOrder });
       await loadData(true);
     } catch {
-      const { finalNodes, finalEdges } = applyCollapseToFlow(builtNodesRef.current, builtEdgesRef.current, rawNodesRef.current, collapsedIdsRef.current);
-      setNodes(finalNodes); setEdges(finalEdges);
+      revertLayout();
     }
     applyDragOverlay(null, null);
-  }, []);
+  }, [user]);
 
   async function loadData(silent = false) {
     if (!silent) setLoading(true);

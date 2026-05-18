@@ -2,6 +2,83 @@
 
 ---
 
+## [2026-05-18] B-03-009 删除节点后子任务 Task 记录未清理
+
+### 修复
+- B-03-009 `DELETE /api/mindmap/nodes/:id`：在完成节点树递归删除和被指派者节点级联删除、空结构节点裁剪之后，新增 `prisma.task.deleteMany({ id: { in: collectedTaskIds } })` 删除所有涉及的 Task 记录（级联删 TaskAssignee/ApprovalRequest 等）。修复：删除含子任务的结构节点（如普通节点 A 下含任务节点 A2）后，节点均已清除但 Task 记录孤悬在 tasks 表的问题。
+
+---
+
+## [2026-05-18] B-04-016 修复任务删除未递归清理子任务节点和孤立记录
+
+### 修复
+- B-04-016 `DELETE /api/tasks/:id` 重写删除逻辑：
+  - 新增 `collectDescendantTaskIds`：从创建人的任务节点出发 DFS，穿越无 taskId 结构节点，递归收集所有后代子任务 ID
+  - 新增 `deleteNodeTree`：递归删除节点及其所有子节点，含存在性检查（防止父子 taskId 同批删除时重复操作报错）
+  - 新增 `pruneEmptyStructural`：向上裁剪因节点删除而空置的 custom 结构节点
+  - 删除流程：收集全量 taskId → 对每个 taskId 查全用户节点 → 递归删除节点树并记录父节点 → 裁剪空结构节点 → 批量删子任务 → 删本任务
+  - 修复原实现仅 `deleteMany({ taskId: id })` 导致的问题：子任务节点（taskId≠id）残留、无 taskId 结构节点变浮游、子任务 Task/TaskAssignee 记录不清理
+
+### 数据库
+- 手动清理旧 Bug 遗留的浮游节点：ids 533、535、536、537、539、540、541、542、543、544、545、546、547、548（均为 parentId=null 的游离节点）
+- 手动清理孤立任务记录：tasks 75（任务B-1）、76（任务B-2）、77（任务B-3）、78（任务-4）、79（任务5-1）及其关联 TaskAssignee 记录
+
+---
+
+## [2026-05-18] B-03-008 修复接受子任务时节点挂到错误月份
+
+### 修复
+- B-03-008 `src/lib/mindmap-utils.ts` — `resolveParentNode` 内查找被指派者已有同 taskId 父节点时，移除 `mindMapId` 条件过滤：一个用户对同一 taskId 至多持有一个节点（`accept/route` 的顶层去重检查保证），加 `mindMapId` 可能因事务隔离级别或边界条件意外返回 null，触发递归 fallback 导致任务节点被挂到当月月份节点（错误）而非已有的父任务节点下
+- B-03-008 数据修正：node537（吕乐乐任务B-2节点）parentId 从 78（5月）更新为 534（任务B节点），order 从 22 更新为 1
+
+---
+
+## [2026-05-18] B-04-013/014/015 修复 resolveParentNode 三个 Bug
+
+### 修复
+- B-04-013 `src/lib/mindmap-utils.ts` — Issue 1：纯结构节点（无 taskId 的 custom 父节点）不再直接跳过，改为递归找 grandParent 后在被指派者树中按 title 查找/新建同名结构节点，确保多层结构完整复现于被指派者导图
+- B-04-014 `src/lib/mindmap-utils.ts` — Issue 3：
+  - `resolveParentNode` 月份分支改用 `parentNode.year` / `parentNode.order+1`（创建人节点实际所在月份节点的位置），不再依赖调用方传入的任务日期参数
+  - 新增导出函数 `getSourceYearMonth(sourceNodeId)`：在事务外向上遍历祖先链，找到月份节点返回 `{year, month}`
+  - `POST /api/tasks/assignments/:id/accept` 优先调用 `getSourceYearMonth` 取正确年月初始化骨架（fallback 到任务日期）
+- B-04-015 `src/app/api/mindmap/nodes/[id]/route.ts` — Issue 2（新）：
+  - `deleteSubtreeOnly` 新增 `findUnique` 存在性检查，节点已被删除时直接跳过，防止父子 taskId 同批删除时重复操作抛出 Prisma `Record to delete does not exist`（500）
+  - 新增 `pruneEmptyStructural` 函数：向上递归裁剪无子节点的空余 custom 结构节点
+  - 级联删除循环中记录 `parentsToCheck`，级联完成后对所有被删节点的父节点调用 `pruneEmptyStructural`
+
+---
+
+## [2026-05-18] B-04-012 修复创建人删除节点后被指派者孤立任务节点无法清理
+
+### 修复
+- B-04-012 `DELETE /api/mindmap/nodes/:id` 重写删除逻辑：
+  - 新增 `collectedTaskIds` 集合，`deleteNodeAndChildren` 在递归删除创建人子树时同时收集所有涉及的 `taskId`
+  - 新增 `deleteSubtreeOnly` 辅助函数（纯删除，无收集），用于后续级联步骤
+  - 主节点删除完毕后，遍历 `collectedTaskIds`，查找其他用户导图中持有同 `taskId` 的节点，逐一调用 `deleteSubtreeOnly` 删除其节点及子树
+  - 解决问题：上级（任务创建人）删除含子任务的节点后，下级的孤立任务节点无法被自行删除（`ForbiddenError`），同时也无法被系统清理的双重问题
+
+---
+
+## [2026-05-18] T-04-018 优化任务指派节点位置定位 + 拖动权限控制
+
+### 新增
+- T-04-018 `TaskAssignee` 新增 `sourceNodeId Int?` 字段，记录指派者在其导图中对应的源节点 ID
+- T-04-018 新增 `src/lib/mindmap-utils.ts`：提取 `ensureYearlyMindMap` 和 `resolveParentNode` 两个共享工具函数
+  - `resolveParentNode`：递归向上追溯指派者节点的父链，在被指派者导图中找到或自动创建对应的父节点，保持层级结构一致
+  - `ensureYearlyMindMap`：找/建年度导图骨架（root + 12月 + 4季度），原各处重复实现统一复用
+
+### 变更
+- T-04-018 `POST /api/tasks/assign`：指派者节点 ID（新建节点或已有节点）写入所有 `TaskAssignee.sourceNodeId`
+- T-04-018 `POST /api/mindmap/nodes/:id/convert`：`taskAssignee.createMany` 时所有记录均写入 `sourceNodeId: node.id`
+- T-04-018 `POST /api/tasks/assignments/:id/accept`：接受任务时改用 `resolveParentNode` 定位父节点（原始逻辑：直接挂月份节点）；自动沿上级节点父链找到被指派者导图中匹配的祖先节点，若中间节点缺失则自动创建（标题取 task.title）
+- T-04-018 `PATCH /api/mindmap/nodes/:id`：当 `parentId` 变更且节点绑定了任务时，自动级联更新所有已接受被指派者的对应节点 `parentId`，保持被指派者导图与创建人导图层级结构同步
+- T-04-018 `MindMapCanvas.tsx onNodeDragStop`：拖动前校验，若节点绑定任务且当前用户非任务创建人，则拒绝拖动并提示"只有任务创建人可以调整此节点的位置"
+
+### 数据库
+- task_assignees 表新增 `source_node_id INT NULL` 列（指派者源节点 ID）
+
+---
+
 ## [2026-05-15] B-03-007 修复 ensureMonthNode 全部四处副本缺少 mini-migration
 
 ### 修复

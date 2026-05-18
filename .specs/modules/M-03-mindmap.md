@@ -93,3 +93,4 @@
 | 2026-05-15 | B-03-005   | `DELETE /api/mindmap/nodes/:id`：若节点含 `taskId`，校验当前用户是否为任务创建人，非创建人返回 403；`MindMapCanvas.ctxDelete` 同步加前端前置检查，toast 提示「只有任务创建人才能删除该节点」，避免等待后端报错 | Bug：非创建人可通过右键菜单删除任务节点 |
 | 2026-05-15 | B-03-006   | 右键菜单「删除节点」对任务节点统一改走 `DELETE /api/tasks/:id`，与抽屉删除逻辑一致；`MindMapCanvas` 新增 `pendingDeleteTask` state + `confirmDeleteTask` 函数 + ConfirmDialog（含已接受负责人姓名提示） | Bug：右键删除任务节点只删节点不删任务 |
 | 2026-05-15 | B-03-007   | `ensureMonthNode` 四个副本全部补充 mini-migration（`updateMany mindMapId: null → mindMapId`）：`approvals/[id]/route.ts` 同时修复重复 `if (!root) {` 导致的大括号结构错误；`mindmaps/route.ts` 在 `$transaction` 内 `findFirst(root)` 前补充 `tx.mindMapNode.updateMany` | Bug：孤立节点回填逻辑不一致导致任务挂错月份 |
+| 2026-05-18 | B-03-008   | `resolveParentNode`：查找被指派者已有同 taskId 父节点时，移除 `mindMapId` 过滤条件（一个用户对同一 taskId 至多一个节点，加 mindMapId 可能因事务隔离/边界条件意外返回 null，导致节点被挂到错误的月份节点下）；修正 node537（吕乐乐任务B-2节点）parentId 从 78（5月）更新为 534（任务B） | Bug：已有上级任务节点时，被指派者接受子任务节点后新节点挂到错误月份 |

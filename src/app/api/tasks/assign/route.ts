@@ -4,45 +4,11 @@ import { getAuth } from "@/lib/auth";
 import { ValidationError, NotFoundError } from "@/lib/errors";
 import { NextRequest } from "next/server";
 
-const MONTHS   = ["1月","2月","3月","4月","5月","6月","7月","8月","9月","10月","11月","12月"];
-const QUARTERS = ["Q1","Q2","Q3","Q4"];
-
-/** 确保指派者在指定年份有脑图骨架，返回指定月份节点（含 mindMapId） */
-async function ensureCreatorMonthNode(
-  tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
-  userId: number,
-  year: number,
-  month: number,
-  mindMapId: number,
-) {
-  let root = await tx.mindMapNode.findFirst({ where: { userId, mindMapId, type: "root" } as any });
-  if (!root) {
-    root = await tx.mindMapNode.create({
-      data: { userId, mindMapId, parentId: null, title: `${year}年工作计划`, type: "root", year, order: 0, posX: 0, posY: 0 } as any,
-    });
-    for (let i = 0; i < MONTHS.length; i++) {
-      await tx.mindMapNode.create({
-        data: { userId, mindMapId, parentId: root.id, title: MONTHS[i], type: "month", year, order: i, posX: 0, posY: 0 } as any,
-      });
-    }
-    for (let i = 0; i < QUARTERS.length; i++) {
-      await tx.mindMapNode.create({
-        data: { userId, mindMapId, parentId: root.id, title: QUARTERS[i], type: "quarter", year, order: i, posX: 0, posY: 0 } as any,
-      });
-    }
-  }
-  const monthNode = await tx.mindMapNode.findFirst({
-    where: { userId, mindMapId, year, type: "month", order: month - 1 } as any,
-  });
-  if (!monthNode) throw new ValidationError("目标月份节点不存在");
-  return monthNode;
-}
-
 /**
  * POST /api/tasks/assign
  * 指派任务给一个或多个人。
  * - 创建 ONE 共享任务
- * - 指派者脑图中添加节点
+ * - 指派者脑图中添加节点，并将节点 ID 存入 TaskAssignee.sourceNodeId
  * - 每个被指派人只收到通知，不自动建节点（需接受后才建）
  */
 export async function POST(req: NextRequest) {
@@ -91,6 +57,9 @@ export async function POST(req: NextRequest) {
     }
     const creatorMindMapId: number = creatorMindMap.id;
 
+    // 确认事务外已知 sourceNodeId（来自已有节点）
+    const knownSourceNodeId: number | null = sourceNodeId ? Number(sourceNodeId) : null;
+
     const task = await prisma.$transaction(async (tx) => {
       // 1. 创建共享任务
       const newTask = await tx.task.create({
@@ -108,27 +77,48 @@ export async function POST(req: NextRequest) {
         select: { id: true, title: true, priority: true, status: true },
       });
 
-      // 2. 创建 TaskAssignee 记录（acceptStatus 默认 pending）
-      await tx.taskAssignee.createMany({
-        data: rawList.map((uid) => ({ taskId: newTask.id, userId: uid })),
-        skipDuplicates: true,
-      });
+      // 2. 确定指派者脑图节点 ID（用于写入 sourceNodeId）
+      let creatorNodeId: number | null = knownSourceNodeId;
 
-      // 3. 指派者脑图建节点（指派者不在被指派列表时才建）
       if (!rawList.includes(userId)) {
-        if (sourceNodeId) {
-          // 直接将原有节点与新任务关联，无需另建节点
+        if (knownSourceNodeId) {
+          // 使用已有节点 → 直接绑定任务
           await tx.mindMapNode.updateMany({
-            where: { id: Number(sourceNodeId), userId },
+            where: { id: knownSourceNodeId, userId },
             data: { taskId: newTask.id },
           });
         } else {
-          const creatorMonthNode = await ensureCreatorMonthNode(tx, userId, year, month, creatorMindMapId);
+          // 新建指派者节点 → 先找月份骨架（骨架在事务外已建，这里只查）
+          let root = await tx.mindMapNode.findFirst({
+            where: { userId, mindMapId: creatorMindMapId, type: "root" } as any,
+          });
+          if (!root) {
+            const MONTHS   = ["1月","2月","3月","4月","5月","6月","7月","8月","9月","10月","11月","12月"];
+            const QUARTERS = ["Q1","Q2","Q3","Q4"];
+            root = await tx.mindMapNode.create({
+              data: { userId, mindMapId: creatorMindMapId, parentId: null, title: `${year}年工作计划`, type: "root", year, order: 0, posX: 0, posY: 0 } as any,
+            });
+            for (let i = 0; i < MONTHS.length; i++) {
+              await tx.mindMapNode.create({
+                data: { userId, mindMapId: creatorMindMapId, parentId: root.id, title: MONTHS[i], type: "month", year, order: i, posX: 0, posY: 0 } as any,
+              });
+            }
+            for (let i = 0; i < QUARTERS.length; i++) {
+              await tx.mindMapNode.create({
+                data: { userId, mindMapId: creatorMindMapId, parentId: root.id, title: QUARTERS[i], type: "quarter", year, order: i, posX: 0, posY: 0 } as any,
+              });
+            }
+          }
+          const creatorMonthNode = await tx.mindMapNode.findFirst({
+            where: { userId, mindMapId: creatorMindMapId, year, type: "month", order: month - 1 } as any,
+          });
+          if (!creatorMonthNode) throw new ValidationError("目标月份节点不存在");
+
           const lastNode = await tx.mindMapNode.findFirst({
             where: { parentId: creatorMonthNode.id },
             orderBy: { order: "desc" },
           });
-          await tx.mindMapNode.create({
+          const newNode = await tx.mindMapNode.create({
             data: {
               userId, mindMapId: creatorMindMapId, parentId: creatorMonthNode.id, title: newTask.title,
               type: "custom", year,
@@ -136,12 +126,23 @@ export async function POST(req: NextRequest) {
               posX: 0, posY: 0, taskId: newTask.id,
             } as any,
           });
+          creatorNodeId = (newNode as any).id as number;
         }
       }
 
+      // 3. 创建 TaskAssignee 记录（含 sourceNodeId）
+      await (tx as any).taskAssignee.createMany({
+        data: rawList.map((uid: number) => ({
+          taskId: newTask.id,
+          userId: uid,
+          sourceNodeId: creatorNodeId,   // 指派者节点 ID，供被指派者接受时定位父节点
+        })),
+        skipDuplicates: true,
+      });
+
       // 4. 给每个被指派人发通知（不建节点，待其接受）
       await tx.notification.createMany({
-        data: rawList.map((uid) => ({
+        data: rawList.map((uid: number) => ({
           userId: uid,
           type: "task_assigned",
           title: "您有一个新指派任务",

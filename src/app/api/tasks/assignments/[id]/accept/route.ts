@@ -3,61 +3,16 @@ import { ok, fail } from "@/lib/response";
 import { getAuth } from "@/lib/auth";
 import { ValidationError, NotFoundError, ForbiddenError } from "@/lib/errors";
 import { NextRequest } from "next/server";
-
-const MONTHS   = ["1月","2月","3月","4月","5月","6月","7月","8月","9月","10月","11月","12月"];
-const QUARTERS = ["Q1","Q2","Q3","Q4"];
-
-/**
- * 查找或创建用户该年份的年度 MindMap，并返回指定月份节点。
- * 创建的所有节点均携带正确的 mindMapId，确保画布可见。
- */
-async function ensureMonthNode(userId: number, year: number, month: number) {
-  // Step1: 找到或创建该年度的 MindMap 记录
-  const db = prisma as any;
-  let mm = await db.mindMap.findFirst({ where: { userId, year, template: "yearly" } });
-  if (!mm) {
-    mm = await db.mindMap.create({
-      data: { userId, name: `${year}年度计划`, year, template: "yearly" },
-    });
-  }
-  const mindMapId: number = mm.id;
-
-  // Step2: 在事务中确保骨架节点存在，并返回目标月份节点
-  return prisma.$transaction(async (tx) => {
-    // 先将该用户同年份的孤立节点（mindMapId=null）回填，防止重复创建骨架导致节点挂错位置
-    await tx.mindMapNode.updateMany({
-      where: { userId, year, mindMapId: null } as any,
-      data: { mindMapId } as any,
-    });
-    let root = await tx.mindMapNode.findFirst({
-      where: { userId, mindMapId, type: "root" } as any,
-    });
-    if (!root) {
-      root = await tx.mindMapNode.create({
-        data: { userId, mindMapId, parentId: null, title: `${year}年工作计划`, type: "root", year, order: 0, posX: 0, posY: 0 } as any,
-      });
-      for (let i = 0; i < MONTHS.length; i++) {
-        await tx.mindMapNode.create({
-          data: { userId, mindMapId, parentId: root.id, title: MONTHS[i], type: "month", year, order: i, posX: 0, posY: 0 } as any,
-        });
-      }
-      for (let i = 0; i < QUARTERS.length; i++) {
-        await tx.mindMapNode.create({
-          data: { userId, mindMapId, parentId: root.id, title: QUARTERS[i], type: "quarter", year, order: i, posX: 0, posY: 0 } as any,
-        });
-      }
-    }
-    const monthNode = await tx.mindMapNode.findFirst({
-      where: { userId, mindMapId, year, type: "month", order: month - 1 } as any,
-    });
-    if (!monthNode) throw new ValidationError("月份节点不存在");
-    return { ...monthNode, mindMapId };
-  });
-}
+import { ensureYearlyMindMap, resolveParentNode, getSourceYearMonth } from "@/lib/mindmap-utils";
 
 /**
  * POST /api/tasks/assignments/:id/accept
- * 接受任务指派 → 在自己脑图中建节点
+ * 接受任务指派 → 在自己脑图中按层级建节点。
+ *
+ * 节点位置规则（通过 resolveParentNode 递归实现）：
+ *   - 指派者节点直属月份 → 挂被指派者对应月份
+ *   - 指派者节点在某任务节点下 → 在被指派者导图中找/建同任务的祖先节点，再挂其下
+ *   - 找不到匹配祖先 → fallback 到月份节点
  */
 export async function POST(
   req: NextRequest,
@@ -69,7 +24,7 @@ export async function POST(
     const assignmentId = parseInt(idStr);
     if (isNaN(assignmentId)) throw new ValidationError("无效的指派ID");
 
-    const assignment = await prisma.taskAssignee.findUnique({
+    const assignment = await (prisma as any).taskAssignee.findUnique({
       where: { id: assignmentId },
       include: { task: { select: { id: true, title: true, endDate: true, startDate: true } } },
     });
@@ -79,47 +34,72 @@ export async function POST(
       return ok({ message: "已接受" });
     }
 
-    const refDate = assignment.task.endDate ?? assignment.task.startDate ?? new Date();
-    const year    = new Date(refDate).getFullYear();
-    const month   = new Date(refDate).getMonth() + 1;
+    // Issue 3 修复：优先取指派者源节点实际所在的月份节点位置，fallback 到任务日期
+    const sourceYM = await getSourceYearMonth(assignment.sourceNodeId ?? null);
+    const refDate  = assignment.task.endDate ?? assignment.task.startDate ?? new Date();
+    const year     = sourceYM?.year  ?? new Date(refDate).getFullYear();
+    const month    = sourceYM?.month ?? (new Date(refDate).getMonth() + 1);
 
+    // 检查是否已有节点（防重复创建）
     const existing = await prisma.mindMapNode.findFirst({
       where: { userId, taskId: assignment.taskId },
     });
 
-    // ensureMonthNode 内部有自己的事务，必须在外层事务之外调用
-    const monthNode = existing ? null : await ensureMonthNode(userId, year, month);
+    // 若尚无节点，提前（事务外）确保年度导图骨架存在
+    let mindMapId: number | null = null;
+    if (!existing) {
+      const result = await ensureYearlyMindMap(userId, year, month);
+      mindMapId = result.mindMapId;
+    }
 
     await prisma.$transaction(async (tx) => {
-      await tx.taskAssignee.update({
+      // 1. 更新接受状态
+      await (tx as any).taskAssignee.update({
         where: { id: assignmentId },
         data: { acceptStatus: "accepted" },
       });
 
-      if (!existing && monthNode) {
-        const lastNode = await tx.mindMapNode.findFirst({
-          where: { parentId: monthNode.id },
+      // 2. 在导图中建节点（如不存在）
+      if (!existing && mindMapId) {
+        // 用递归定位正确的父节点
+        const parentNode = await resolveParentNode(
+          tx,
+          userId,
+          mindMapId,
+          year,
+          month,
+          assignment.sourceNodeId ?? null,
+        );
+
+        const lastChild = await tx.mindMapNode.findFirst({
+          where: { userId, mindMapId, parentId: parentNode.id } as any,
           orderBy: { order: "desc" },
         });
+
         await tx.mindMapNode.create({
           data: {
-            userId, mindMapId: monthNode.mindMapId, parentId: monthNode.id,
+            userId,
+            mindMapId,
+            parentId: parentNode.id,
             title: assignment.task.title,
-            type: "custom", year,
-            order: (lastNode?.order ?? -1) + 1,
-            posX: 0, posY: 0,
+            type: "custom",
+            year,
+            order: ((lastChild as any)?.order ?? -1) + 1,
+            posX: 0,
+            posY: 0,
             taskId: assignment.task.id,
           } as any,
         });
       }
 
+      // 3. 将相关通知标为已读
       await tx.notification.updateMany({
         where: { userId, type: "task_assigned", relatedId: assignment.taskId, isRead: false },
         data: { isRead: true },
       });
     });
 
-    // 通知指派人
+    // 4. 通知指派人（事务外）
     const task = await prisma.task.findUnique({
       where: { id: assignment.taskId },
       select: { creatorId: true, title: true },

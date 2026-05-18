@@ -100,6 +100,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 }
 
 // DELETE /api/tasks/:id M-04
+// 删除策略：
+//   1. 从创建人节点树递归收集所有后代 taskId（穿越无 taskId 结构节点）
+//   2. 对每个 taskId 找所有用户节点，整棵子树递归删除（存在性检查防重复删除）
+//   3. 裁剪被指派者导图中因删除而空置的结构节点
+//   4. 删除本任务和子任务记录（级联删 TaskAssignee / ApprovalRequest 等）
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { userId } = getAuth(req);
@@ -109,9 +114,75 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     if (!task) throw new NotFoundError("任务");
     if (task.creatorId !== userId) throw new ForbiddenError("只有任务创建人可删除任务");
 
-    // 先删除所有关联的思维导图节点（MindMapNode.taskId 无 onDelete Cascade）
-    await prisma.mindMapNode.deleteMany({ where: { taskId: id } });
+    // ── 递归收集节点子树中的所有后代 taskId（穿越无 taskId 结构节点）──
+    async function collectDescendantTaskIds(nodeId: number, result: Set<number>): Promise<void> {
+      const children = await (prisma as any).mindMapNode.findMany({ where: { parentId: nodeId } });
+      for (const child of children) {
+        const childTaskId = (child as any).taskId as number | null;
+        if (childTaskId) result.add(childTaskId);
+        await collectDescendantTaskIds(child.id, result);
+      }
+    }
+
+    // ── 递归删除节点及其所有子节点（含存在性检查，防止重复删除报错）──
+    async function deleteNodeTree(nodeId: number): Promise<void> {
+      const n = await (prisma as any).mindMapNode.findUnique({ where: { id: nodeId } });
+      if (!n) return; // 已被上层树删除，跳过
+      const children = await (prisma as any).mindMapNode.findMany({ where: { parentId: nodeId } });
+      for (const child of children) await deleteNodeTree(child.id);
+      await (prisma as any).mindMapNode.delete({ where: { id: nodeId } });
+    }
+
+    // ── 向上裁剪空余结构节点（type=custom 且无 taskId 且无子节点）──
+    async function pruneEmptyStructural(nodeId: number | null): Promise<void> {
+      if (!nodeId) return;
+      const n = await (prisma as any).mindMapNode.findUnique({ where: { id: nodeId } });
+      if (!n) return;
+      if (n.type !== "custom" || (n as any).taskId) return;
+      const childCount = await (prisma as any).mindMapNode.count({ where: { parentId: nodeId } });
+      if (childCount > 0) return;
+      const parentId = n.parentId as number | null;
+      await (prisma as any).mindMapNode.delete({ where: { id: nodeId } });
+      await pruneEmptyStructural(parentId);
+    }
+
+    // Step 1：从创建人的任务节点出发，DFS 收集所有后代子任务 ID
+    const creatorNodes = await (prisma as any).mindMapNode.findMany({
+      where: { taskId: id, userId: task.creatorId },
+    });
+    const descendantTaskIds = new Set<number>();
+    for (const creatorNode of creatorNodes) {
+      await collectDescendantTaskIds(creatorNode.id, descendantTaskIds);
+    }
+
+    // Step 2：全量 taskId 集合（本任务 + 所有后代子任务）
+    const allTaskIds = [id, ...Array.from(descendantTaskIds)];
+
+    // Step 3：对每个 taskId，找所有用户节点，记录父节点用于结构裁剪，然后删除整棵子树
+    const parentsToCheck = new Set<number | null>();
+    for (const taskId of allTaskIds) {
+      const allNodes = await (prisma as any).mindMapNode.findMany({
+        where: { taskId },
+        select: { id: true, parentId: true },
+      });
+      for (const node of allNodes) {
+        parentsToCheck.add(node.parentId as number | null);
+        await deleteNodeTree(node.id as number);
+      }
+    }
+
+    // Step 4：裁剪因节点删除而空置的结构节点（主要针对被指派者导图中的中间节点）
+    for (const parentId of parentsToCheck) {
+      await pruneEmptyStructural(parentId);
+    }
+
+    // Step 5：先删后代子任务（级联删 TaskAssignee/ApprovalRequest 等），再删本任务
+    const childTaskIds = Array.from(descendantTaskIds);
+    if (childTaskIds.length > 0) {
+      await prisma.task.deleteMany({ where: { id: { in: childTaskIds } } });
+    }
     await prisma.task.delete({ where: { id } });
+
     return noContent();
   } catch (e) {
     return fail(e);

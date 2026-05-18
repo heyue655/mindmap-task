@@ -39,7 +39,11 @@
 
 **权限:** 仅创建人
 **输出:** 204
-**规则:** 删除前先将关联 `MindMapNode.taskId` 置为 null（无 onDelete Cascade，需手动解引用），再删除 Task；`TaskAssignee`、`TaskCollaborator`、`ApprovalRequest` 均有 Cascade，DB 自动清理
+**规则（递归级联删除）:**
+1. 从创建人的任务节点出发，DFS 遍历整棵子树，收集所有后代 `taskId`（包含穿越无 taskId 结构节点的子任务）
+2. 对全量 taskId（本任务 + 所有后代子任务），查找所有用户导图中绑定该 taskId 的节点，逐棵递归删除（含结构子节点），同时记录父节点 ID
+3. 删除完节点后，对记录的父节点调用 `pruneEmptyStructural`，向上裁剪因删除而空置的结构节点
+4. 先批量删除后代子任务记录（级联删 `TaskAssignee`/`ApprovalRequest`/`TaskCollaborator`/`TaskFeedback`/`TaskWatch`），再删本任务记录
 
 ## M-04-F-05 管理协作人
 
@@ -90,4 +94,10 @@
 | 2026-05-15 | B-04-008   | `POST /api/tasks/:id/assignees` 修改负责人后立即为新增负责人建 MindMapNode，修复 acceptStatus 直接 accepted 导致节点永远不出现的三重失效问题 | Bug |
 | 2026-05-15 | B-04-009   | `GET /api/mindmaps` 迁移2扩展：新增扫描 TaskAssignee 表（acceptStatus=accepted 无节点），两路合并去重补建，作为保底安全网 | Bug |
 | 2026-05-15 | B-04-010   | `NodeDrawer`（`TaskEditPanel`）及 `TaskDetailDrawer` 全部 `creatorId === currentUser.id` 比较改为 `Number(task.creatorId) === Number(currentUser.id)`，防止 API 返回字符串与 store 中数字类型不一致导致权限判断失效（共 6 处） | Bug |
-| 2026-05-15 | B-04-011   | `DELETE /api/tasks/:id` 改为 `mindMapNode.deleteMany` 确保删除所有关联节点；三处删除入口统一为 `DELETE /api/tasks/:id` + ConfirmDialog，创建人删除前若有已接受负责人则显示包含姓名的警告提示 | Bug |
+| 2026-05-18 | T-04-018   | 优化任务指派/接受节点位置定位：新增 `TaskAssignee.sourceNodeId`，`resolveParentNode` 递归定位父节点（支持自动创建缺失中间节点）；创建人拖动节点时级联同步所有被指派者导图；非创建人拖动任务节点时前端拦截提示 | 用户需求 |
+| 2026-05-18 | B-04-012   | `DELETE /api/mindmap/nodes/:id` 新增级联删除：删除任务节点时自动收集被删子树中所有 `taskId`，删完创建人子树后再删除其他用户导图中同 `taskId` 的节点及其子树，解决下级无法自行删除孤立任务节点的问题 | Bug |
+| 2026-05-18 | B-04-013   | `resolveParentNode` Issue 1 修复：纯结构节点（无 taskId）不再直接跳过，改为递归找 grandParent 后在被指派者树中按 title 查找/新建对应结构节点，确保多层嵌套结构被完整复现 | Bug |
+| 2026-05-18 | B-04-014   | `resolveParentNode` Issue 3 修复：月份分支改用 `parentNode.year` / `parentNode.order+1`（创建人节点实际所在月份），不再依赖任务日期推断；`accept/route.ts` 新增 `getSourceYearMonth` 调用，优先取源节点实际月份初始化年度导图骨架 | Bug |
+| 2026-05-18 | B-04-015   | `deleteSubtreeOnly` Issue 2 修复：新增存在性检查（节点已删时直接跳过），防止父子 taskId 同批删除时重复删除同一节点抛出 Prisma 500；级联删除完成后调用 `pruneEmptyStructural` 向上裁剪被指派者导图中空余的结构节点 | Bug |
+| 2026-05-18 | B-04-016   | `DELETE /api/tasks/:id` 重写删除逻辑：从创建人节点树 DFS 递归收集所有后代子任务 taskId（穿越无 taskId 结构节点），对每个 taskId 找全用户节点并递归删除整棵子树，完成后裁剪空余结构节点，最后批量删除子任务记录再删本任务；修复原实现仅 `deleteMany(taskId=id)` 导致子任务节点/记录残留、结构节点浮游的问题 | Bug |
+| 2026-05-18 | B-03-009   | `DELETE /api/mindmap/nodes/:id`：节点树删除完成后新增 `task.deleteMany(collectedTaskIds)`，修复删除含子任务的结构节点后 Task 记录孤悬 tasks 表的问题 | Bug |
