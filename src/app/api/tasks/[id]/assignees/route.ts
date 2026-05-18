@@ -3,6 +3,7 @@ import { ok, fail } from "@/lib/response";
 import { getAuth } from "@/lib/auth";
 import { NotFoundError, ForbiddenError, ValidationError, parseId } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 const MONTHS   = ["1月","2月","3月","4月","5月","6月","7月","8月","9月","10月","11月","12月"];
 const QUARTERS = ["Q1","Q2","Q3","Q4"];
@@ -60,7 +61,7 @@ async function ensureMonthNode(userId: number, year: number, month: number) {
  * - 向新增的负责人发送通知
  * - 为新增的负责人立即在年度导图中建 MindMapNode（不依赖用户手动 accept）
  */
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const POST = withApiLogger(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   try {
     const { userId } = getAuth(req);
     const { id: idStr } = await params;
@@ -157,4 +158,4 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   } catch (e) {
     return fail(e);
   }
-}
+});

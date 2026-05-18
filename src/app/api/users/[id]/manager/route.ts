@@ -3,9 +3,10 @@ import { ok, fail } from "@/lib/response";
 import { getAuth, requireAdmin } from "@/lib/auth";
 import { NotFoundError, ValidationError, parseId } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 // PATCH /api/users/:id/manager - 设置上级 M-02（仅管理员）
-export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const PATCH = withApiLogger(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   try {
     const { userId } = getAuth(req);
     await requireAdmin(userId);
@@ -35,4 +36,4 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   } catch (e) {
     return fail(e);
   }
-}
+});

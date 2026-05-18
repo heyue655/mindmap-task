@@ -3,6 +3,7 @@ import { ok, fail } from "@/lib/response";
 import { getAuth } from "@/lib/auth";
 import { ValidationError, NotFoundError, ForbiddenError } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 const MONTHS   = ["1月","2月","3月","4月","5月","6月","7月","8月","9月","10月","11月","12月"];
 const QUARTERS = ["Q1","Q2","Q3","Q4"];
@@ -54,10 +55,10 @@ async function createTaskNode(userId: number, parentId: number, year: number, ti
  * 接受任务指派 → 在自己脑图中建节点
  * :id = taskAssignee.id
  */
-export async function POST(
+export const POST = withApiLogger(async (
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
-) {
+) => {
   try {
     const { userId } = getAuth(req);
     const { id: idStr } = await params;
@@ -128,4 +129,4 @@ export async function POST(
   } catch (e) {
     return fail(e);
   }
-}
+});

@@ -5,6 +5,7 @@ import { getUploadDir, toPublicUrl } from "@/lib/upload";
 import path from "path";
 import fs from "fs/promises";
 import { randomUUID } from "crypto";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 /** 允许的 MIME 类型 */
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
@@ -16,7 +17,7 @@ const MAX_SIZE = 5 * 1024 * 1024;
  * multipart/form-data，字段名 file
  * 返回 { url: "/uploads/mindmap/xxx.jpg" }
  */
-export async function POST(req: NextRequest) {
+export const POST = withApiLogger(async (req: NextRequest) => {
   try {
     getAuth(req); // 鉴权，未登录直接抛出
 
@@ -52,4 +53,4 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return fail(e);
   }
-}
+});

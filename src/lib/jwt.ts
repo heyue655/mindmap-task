@@ -6,6 +6,10 @@ const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "7d";
 export interface JwtPayload {
   userId: number;
   email: string;
+  /** 用户姓名（用于日志展示） */
+  name?: string;
+  /** 工号（用于日志展示） */
+  employeeId?: string;
 }
 
 export function signToken(payload: JwtPayload): string {

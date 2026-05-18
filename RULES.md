@@ -16,6 +16,28 @@
 ### 规范 1-3：修改表单必须自动带出原数据
 **任何编辑/修改操作，打开表单时必须自动填充当前数据，禁止让用户从空白开始填写。**
 
+### 规范 1-4：API 日志规范
+**所有接口必须打印请求进入日志和请求完成日志（含耗时），关键业务操作须记录过程日志。**
+
+**日志格式（每行必须包含）：**
+- 时间（精确到毫秒，格式 `YYYY-MM-DD HH:mm:ss.SSS`）
+- 线程 ID（`tid:N`，Node.js 中取 `worker_threads.threadId`）
+- 操作人（`user:N`，未认证请求记为 `anon`）
+- 接口名（`METHOD /path`，如 `POST /api/tasks`）
+- 请求参数（query 参数 + 请求体，敏感字段如 `password`/`token` 自动掩码为 `***`）
+- 接口耗时（仅在请求完成/异常日志中记录，单位 ms）
+
+**实现方式：**
+- 统一使用 `src/lib/logger.ts` 提供的 `logger.info / logger.warn / logger.error` 方法输出结构化日志
+- 所有 Route Handler 必须用 `src/lib/withApiLogger.ts` 提供的 `withApiLogger(handler)` HOF 包裹导出，自动完成请求进入/完成/异常日志
+- 关键操作（如创建任务、指派、审批、删除节点）须在处理过程中额外调用 `logger.info` 记录业务操作步骤
+
+**日志示例：**
+```
+[2026-05-18 10:23:45.123] [tid:0] [INFO] [user:3] [POST /api/tasks] [201] → 请求进入 params={"title":"新任务"}
+[2026-05-18 10:23:45.167] [tid:0] [INFO] [user:3] [POST /api/tasks] [201] [44ms] ← 请求完成
+```
+
 ---
 
 ## 二、数据库规范

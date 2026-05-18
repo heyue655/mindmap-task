@@ -3,6 +3,7 @@ import { ok, fail } from "@/lib/response";
 import { getAuth } from "@/lib/auth";
 import { NotFoundError, parseId } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 // 递归获取所有下属
 async function getAllSubordinates(userId: number): Promise<any[]> {
@@ -22,7 +23,7 @@ async function getAllSubordinates(userId: number): Promise<any[]> {
 }
 
 // GET /api/users/:id/subordinates - 获取某用户的所有下属（树形）M-02
-export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const GET = withApiLogger(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   try {
     getAuth(req);
     const { id: idStr } = await params;
@@ -34,4 +35,4 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   } catch (e) {
     return fail(e);
   }
-}
+});

@@ -4,10 +4,11 @@ import { getAuth } from "@/lib/auth";
 import { ValidationError, NotFoundError, ForbiddenError, parseId } from "@/lib/errors";
 import { NextRequest } from "next/server";
 import { ensureYearlyMindMap, resolveParentNode } from "@/lib/mindmap-utils";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 // PATCH /api/mindmap/nodes/:id - 编辑节点 M-03-F-03
 // 当 parentId 发生变更且节点绑定了任务时，级联更新所有被指派者节点的 parentId。
-export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const PATCH = withApiLogger(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   try {
     const { userId } = getAuth(req);
     const { id: idStr } = await params;
@@ -127,10 +128,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   } catch (e) {
     return fail(e);
   }
-}
+});
 
 // DELETE /api/mindmap/nodes/:id - 删除节点 M-03-F-03
-export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const DELETE = withApiLogger(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   try {
     const { userId } = getAuth(req);
     const { id: idStr } = await params;
@@ -212,4 +213,4 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   } catch (e) {
     return fail(e);
   }
-}
+});

@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/response";
 import { getAuth } from "@/lib/auth";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 const taskInclude = {
   select: {
@@ -16,7 +17,7 @@ const taskInclude = {
 };
 
 // GET /api/mindmap?mindMapId=X 或 ?year=2026 - 获取我的思维导图 M-03-F-01
-export async function GET(req: NextRequest) {
+export const GET = withApiLogger(async (req: NextRequest) => {
   try {
     const { userId } = getAuth(req);
     const { searchParams } = new URL(req.url);
@@ -48,4 +49,4 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     return fail(e);
   }
-}
+});

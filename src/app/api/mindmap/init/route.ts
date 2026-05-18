@@ -3,6 +3,7 @@ import { ok, fail } from "@/lib/response";
 import { getAuth } from "@/lib/auth";
 import { ValidationError } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 // 12 个月份（order 0-11）+ 4 个季度（order 0-3，独立编号）
 // 季度与月份的映射：Q_i 对应 month.order ∈ [i*3, i*3+2]
@@ -13,7 +14,7 @@ const MONTHS = [
 const QUARTERS = ["Q1","Q2","Q3","Q4"];
 
 // POST /api/mindmap/init
-export async function POST(req: NextRequest) {
+export const POST = withApiLogger(async (req: NextRequest) => {
   try {
     const { userId } = getAuth(req);
     const body = await req.json();
@@ -56,4 +57,4 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return fail(e);
   }
-}
+});

@@ -3,9 +3,10 @@ import { ok, fail } from "@/lib/response";
 import { getAuth } from "@/lib/auth";
 import { NotFoundError, ValidationError, parseId } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 // POST /api/tasks/:id/watch — 申请上级关注
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const POST = withApiLogger(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   try {
     const { userId } = getAuth(req);
     const { id: idStr } = await params;
@@ -30,4 +31,4 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
     return ok({ message: "已通知上级" });
   } catch (e) { return fail(e); }
-}
+});

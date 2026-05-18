@@ -2,6 +2,19 @@
 
 ---
 
+## [2026-05-18] T-规范-001 规范 1-4 API 日志 — 全量路由应用 withApiLogger
+
+### 新增
+- T-规范-001 新建 `src/lib/logger.ts`：结构化日志工具，输出格式 `[时间(ms)][tid:N][LEVEL][user:N][METHOD /path] 消息`，敏感字段自动掩码
+- T-规范-001 新建 `src/lib/withApiLogger.ts`：HOF 包装器，包裹 Route Handler 自动记录请求进入/完成/异常日志（含耗时）
+- T-规范-001 对全部 45 个 Route Handler 文件应用 `withApiLogger`：将 `export async function METHOD(...)` 变换为 `export const METHOD = withApiLogger(async (...) => {...})`
+  - 覆盖文件：approvals、auth、collaborations、departments、follows、mindmap、mindmaps、notifications、roles、tasks、todos、upload、uploads、users 下所有路由
+
+### 构建
+- `npm run build` 验证：TypeScript 零错误，全部 45 条 API 路由正常注册
+
+---
+
 ## [2026-05-18] B-03-009 删除节点后子任务 Task 记录未清理
 
 ### 修复

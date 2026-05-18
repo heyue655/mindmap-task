@@ -3,9 +3,10 @@ import { ok, fail } from "@/lib/response";
 import { getAuth } from "@/lib/auth";
 import { NotFoundError, ForbiddenError, parseId } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 // GET /api/tasks/:id/collaborators
-export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const GET = withApiLogger(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   try {
     const { userId } = getAuth(req);
     const { id: idStr } = await params;
@@ -33,10 +34,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     });
     return ok(list);
   } catch (e) { return fail(e); }
-}
+});
 
 // POST /api/tasks/:id/collaborators  — body: { userIds: number[] }  (full replace)
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const POST = withApiLogger(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   try {
     const { userId } = getAuth(req);
     const { id: idStr } = await params;
@@ -82,4 +83,4 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     });
     return ok(result);
   } catch (e) { return fail(e); }
-}
+});

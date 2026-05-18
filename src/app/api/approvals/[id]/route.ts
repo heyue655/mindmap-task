@@ -3,6 +3,7 @@ import { ok, fail } from "@/lib/response";
 import { getAuth } from "@/lib/auth";
 import { NotFoundError, ForbiddenError, ValidationError, parseId } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 const MONTHS   = ["1月","2月","3月","4月","5月","6月","7月","8月","9月","10月","11月","12月"];
 const QUARTERS = ["Q1","Q2","Q3","Q4"];
@@ -50,7 +51,7 @@ async function ensureMonthNode(userId: number, year: number, month: number) {
 }
 
 // PATCH /api/approvals/:id - 审批（通过/拒绝）M-07-F-02
-export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const PATCH = withApiLogger(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   try {
     const { userId } = getAuth(req);
     const { id: idStr } = await params;
@@ -172,5 +173,5 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   } catch (e) {
     return fail(e);
   }
-}
+});
 

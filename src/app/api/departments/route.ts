@@ -3,6 +3,7 @@ import { ok, created, fail } from "@/lib/response";
 import { getAuth, requireAdmin } from "@/lib/auth";
 import { ValidationError, NotFoundError } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 /** 转义正则特殊字符（用于动态构建 pattern 匹配父编号前缀） */
 function escapeRegex(s: string) {
@@ -52,7 +53,7 @@ async function generateDeptCode(parentId: number | null): Promise<string> {
 }
 
 // GET /api/departments - 获取部门列表（平铺，含上级信息和计数） M-08-F-02
-export async function GET(req: NextRequest) {
+export const GET = withApiLogger(async (req: NextRequest) => {
   try {
     getAuth(req);
     const departments = await prisma.department.findMany({
@@ -66,10 +67,10 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     return fail(e);
   }
-}
+});
 
 // POST /api/departments - 创建部门（仅管理员） M-08-F-01
-export async function POST(req: NextRequest) {
+export const POST = withApiLogger(async (req: NextRequest) => {
   try {
     const { userId } = getAuth(req);
     await requireAdmin(userId);
@@ -101,4 +102,4 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return fail(e);
   }
-}
+});

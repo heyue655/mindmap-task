@@ -3,6 +3,7 @@ import { ok, fail } from "@/lib/response";
 import { getAuth } from "@/lib/auth";
 import { NotFoundError, ForbiddenError, ValidationError, parseId } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 /**
  * POST /api/tasks/:id/urge
@@ -11,7 +12,7 @@ import { NextRequest } from "next/server";
  * - 禁止催办条件：负责人是自己且没有协作人
  * - 通知对象：creatorId + assigneeId + 所有协作人，排除自己
  */
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const POST = withApiLogger(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   try {
     const { userId } = getAuth(req);
     const { id: idStr } = await params;
@@ -82,4 +83,4 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   } catch (e) {
     return fail(e);
   }
-}
+});

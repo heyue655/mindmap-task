@@ -3,6 +3,7 @@ import { ok, fail } from "@/lib/response";
 import { getAuth } from "@/lib/auth";
 import { ValidationError } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 const userSelect = {
   id: true, name: true, employeeId: true, gender: true,
@@ -15,7 +16,7 @@ const userSelect = {
 };
 
 // GET /api/auth/me - M-01-F-03
-export async function GET(req: NextRequest) {
+export const GET = withApiLogger(async (req: NextRequest) => {
   try {
     const { userId } = getAuth(req);
     const user = await prisma.user.findUnique({ where: { id: userId }, select: userSelect });
@@ -23,10 +24,10 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     return fail(e);
   }
-}
+});
 
 // PATCH /api/auth/me - M-01-F-04
-export async function PATCH(req: NextRequest) {
+export const PATCH = withApiLogger(async (req: NextRequest) => {
   try {
     const { userId } = getAuth(req);
     const body = await req.json();
@@ -47,4 +48,4 @@ export async function PATCH(req: NextRequest) {
   } catch (e) {
     return fail(e);
   }
-}
+});

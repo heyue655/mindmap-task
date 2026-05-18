@@ -5,6 +5,7 @@ import { getUploadDir, toPublicUrl } from "@/lib/upload";
 import path from "path";
 import fs from "fs/promises";
 import { randomUUID } from "crypto";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 /** 单文件最大尺寸：20 MB */
 const MAX_SIZE = 20 * 1024 * 1024;
@@ -15,7 +16,7 @@ const MAX_SIZE = 20 * 1024 * 1024;
  * 保持原始文件名（存储时加 UUID 前缀防冲突，name 返回原始文件名）
  * 返回 { url, name, type }
  */
-export async function POST(req: NextRequest) {
+export const POST = withApiLogger(async (req: NextRequest) => {
   try {
     getAuth(req);
 
@@ -51,4 +52,4 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return fail(e);
   }
-}
+});

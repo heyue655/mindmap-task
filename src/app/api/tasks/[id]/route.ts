@@ -3,6 +3,7 @@ import { ok, noContent, fail } from "@/lib/response";
 import { getAuth } from "@/lib/auth";
 import { NotFoundError, ForbiddenError, ValidationError, parseId } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 const taskSelect = {
   id: true, title: true, description: true, priority: true, status: true,
@@ -17,7 +18,7 @@ const taskSelect = {
 };
 
 // GET /api/tasks/:id M-04-F-02
-export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const GET = withApiLogger(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   try {
     const { userId } = getAuth(req);
     const { id: idStr } = await params;
@@ -41,11 +42,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   } catch (e) {
     return fail(e);
   }
-}
+});
 
 // PATCH /api/tasks/:id - 更新任务 M-04-F-03
 // 注意：被指派人只能通过审批申请修改，创建人可直接修改
-export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const PATCH = withApiLogger(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   try {
     const { userId } = getAuth(req);
     const { id: idStr } = await params;
@@ -97,7 +98,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   } catch (e) {
     return fail(e);
   }
-}
+});
 
 // DELETE /api/tasks/:id M-04
 // 删除策略：
@@ -105,7 +106,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 //   2. 对每个 taskId 找所有用户节点，整棵子树递归删除（存在性检查防重复删除）
 //   3. 裁剪被指派者导图中因删除而空置的结构节点
 //   4. 删除本任务和子任务记录（级联删 TaskAssignee / ApprovalRequest 等）
-export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const DELETE = withApiLogger(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   try {
     const { userId } = getAuth(req);
     const { id: idStr } = await params;
@@ -187,4 +188,4 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   } catch (e) {
     return fail(e);
   }
-}
+});

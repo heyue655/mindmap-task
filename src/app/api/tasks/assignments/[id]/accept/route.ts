@@ -4,6 +4,7 @@ import { getAuth } from "@/lib/auth";
 import { ValidationError, NotFoundError, ForbiddenError } from "@/lib/errors";
 import { NextRequest } from "next/server";
 import { ensureYearlyMindMap, resolveParentNode, getSourceYearMonth } from "@/lib/mindmap-utils";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 /**
  * POST /api/tasks/assignments/:id/accept
@@ -14,10 +15,10 @@ import { ensureYearlyMindMap, resolveParentNode, getSourceYearMonth } from "@/li
  *   - 指派者节点在某任务节点下 → 在被指派者导图中找/建同任务的祖先节点，再挂其下
  *   - 找不到匹配祖先 → fallback 到月份节点
  */
-export async function POST(
+export const POST = withApiLogger(async (
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
-) {
+) => {
   try {
     const { userId } = getAuth(req);
     const { id: idStr } = await params;
@@ -121,4 +122,4 @@ export async function POST(
   } catch (e) {
     return fail(e);
   }
-}
+});

@@ -3,10 +3,11 @@ import { ok, fail } from "@/lib/response";
 import { getAuth, requireAdmin } from "@/lib/auth";
 import { ValidationError, NotFoundError, ForbiddenError, parseId } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 // PATCH /api/users/:id - 更新用户信息 M-02
 // 仅允许：管理员 或 用户本人（本人只能改 name/position/gender，不能改 departmentId/managerId）
-export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const PATCH = withApiLogger(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   try {
     const { userId } = getAuth(req);
     const { id: idStr } = await params;
@@ -67,4 +68,4 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   } catch (e) {
     return fail(e);
   }
-}
+});

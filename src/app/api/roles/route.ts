@@ -3,9 +3,10 @@ import { ok, created, fail } from "@/lib/response";
 import { getAuth, requireAdmin } from "@/lib/auth";
 import { ValidationError } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 // GET /api/roles - 获取角色列表 M-09
-export async function GET(req: NextRequest) {
+export const GET = withApiLogger(async (req: NextRequest) => {
   try {
     getAuth(req);
     const { searchParams } = new URL(req.url);
@@ -20,10 +21,10 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     return fail(e);
   }
-}
+});
 
 // POST /api/roles - 创建角色（仅管理员） M-09
-export async function POST(req: NextRequest) {
+export const POST = withApiLogger(async (req: NextRequest) => {
   try {
     const { userId } = getAuth(req);
     await requireAdmin(userId);
@@ -49,4 +50,4 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return fail(e);
   }
-}
+});

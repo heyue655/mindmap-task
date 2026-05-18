@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/response";
 import { getAuth } from "@/lib/auth";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 // 递归获取所有下属（多层）
 async function getAllSubordinates(userId: number): Promise<any[]> {
@@ -23,7 +24,7 @@ async function getAllSubordinates(userId: number): Promise<any[]> {
 }
 
 // GET /api/users - 获取用户列表 M-02
-export async function GET(req: NextRequest) {
+export const GET = withApiLogger(async (req: NextRequest) => {
   try {
     getAuth(req);
     const { searchParams } = new URL(req.url);
@@ -44,4 +45,4 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     return fail(e);
   }
-}
+});

@@ -3,10 +3,11 @@ import { ok, fail } from "@/lib/response";
 import { getAuth } from "@/lib/auth";
 import { ValidationError, NotFoundError, ForbiddenError, parseId } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 // POST /api/mindmap/nodes/:id/convert - 节点转任务 M-03-F-04
 // 支持 assigneeIds: number[] 多负责人指派（向后兼容单 assigneeId）
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const POST = withApiLogger(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   try {
     const { userId } = getAuth(req);
     const { id: idStr } = await params;
@@ -76,4 +77,4 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   } catch (e) {
     return fail(e);
   }
-}
+});

@@ -4,6 +4,7 @@ import { ValidationError, UnauthorizedError } from "@/lib/errors";
 import { signToken } from "@/lib/jwt";
 import { NextRequest } from "next/server";
 import bcrypt from "bcryptjs";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 const db = prisma as any;
 
@@ -61,7 +62,7 @@ async function ensureDefaultMindMap(userId: number) {
 }
 
 // POST /api/auth/login - M-01-F-02
-export async function POST(req: NextRequest) {
+export const POST = withApiLogger(async (req: NextRequest) => {
   try {
     const body = await req.json();
     const { email, password } = body;
@@ -86,9 +87,9 @@ export async function POST(req: NextRequest) {
     await ensureDefaultMindMap(user.id);
 
     const { password: _, ...safeUser } = user;
-    const token = signToken({ userId: user.id, email: user.email });
+    const token = signToken({ userId: user.id, email: user.email, name: user.name, employeeId: user.employeeId });
     return ok({ user: safeUser, token });
   } catch (e) {
     return fail(e);
   }
-}
+});

@@ -2,11 +2,12 @@ import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/response";
 import { getAuth } from "@/lib/auth";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 // GET /api/follows/badge?readMap=<JSON>
 // readMap: { [taskId: string]: ISO timestamp } — per-task last-read timestamp
 // Returns { totalUnreadFeedback: number }
-export async function GET(req: NextRequest) {
+export const GET = withApiLogger(async (req: NextRequest) => {
   try {
     const { userId } = getAuth(req);
     const readMapParam = req.nextUrl.searchParams.get("readMap");
@@ -46,4 +47,4 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     return fail(e);
   }
-}
+});

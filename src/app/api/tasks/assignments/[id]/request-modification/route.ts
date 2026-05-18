@@ -3,6 +3,7 @@ import { created, fail } from "@/lib/response";
 import { getAuth } from "@/lib/auth";
 import { ValidationError, NotFoundError, ForbiddenError } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 /**
  * POST /api/tasks/assignments/:id/request-modification
@@ -19,10 +20,10 @@ import { NextRequest } from "next/server";
  *   }
  * }
  */
-export async function POST(
+export const POST = withApiLogger(async (
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
-) {
+) => {
   try {
     const { userId } = getAuth(req);
     const { id: idStr } = await params;
@@ -90,4 +91,4 @@ export async function POST(
   } catch (e) {
     return fail(e);
   }
-}
+});

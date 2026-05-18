@@ -1,16 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import path from "path";
 import fs from "fs/promises";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 /**
  * GET /api/uploads/[...path]
  * 文件服务路由：从 UPLOAD_DIR 读取文件并返回。
  * 解耦 UPLOAD_DIR 与 public/ 目录，无论配置何处都能正确访问。
  */
-export async function GET(
+export const GET = withApiLogger(async (
   _req: NextRequest,
   { params }: { params: Promise<{ path: string[] }> }
-) {
+) => {
   try {
     const { path: segments = [] } = await params;
     if (segments.length === 0) {
@@ -63,4 +64,4 @@ export async function GET(
   } catch {
     return new NextResponse("Not Found", { status: 404 });
   }
-}
+});

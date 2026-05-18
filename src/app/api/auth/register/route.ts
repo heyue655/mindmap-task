@@ -4,9 +4,10 @@ import { ValidationError, ConflictError } from "@/lib/errors";
 import { signToken } from "@/lib/jwt";
 import { NextRequest } from "next/server";
 import bcrypt from "bcryptjs";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 // POST /api/auth/register - M-01-F-01
-export async function POST(req: NextRequest) {
+export const POST = withApiLogger(async (req: NextRequest) => {
   try {
     const body = await req.json();
     const { name, employeeId, gender, position, email, password, departmentId, managerId } = body;
@@ -53,9 +54,9 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    const token = signToken({ userId: user.id, email: user.email });
+    const token = signToken({ userId: user.id, email: user.email, name: user.name, employeeId: user.employeeId });
     return created({ user, token });
   } catch (e) {
     return fail(e);
   }
-}
+});

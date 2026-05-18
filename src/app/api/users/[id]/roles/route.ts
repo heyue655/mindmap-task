@@ -3,9 +3,10 @@ import { ok, fail } from "@/lib/response";
 import { getAuth, requireAdmin } from "@/lib/auth";
 import { NotFoundError, ValidationError, parseId } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 // PUT /api/users/:id/roles - 给用户分配角色（全量替换，仅管理员）M-09
-export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const PUT = withApiLogger(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   try {
     const { userId } = getAuth(req);
     await requireAdmin(userId);
@@ -38,4 +39,4 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   } catch (e) {
     return fail(e);
   }
-}
+});

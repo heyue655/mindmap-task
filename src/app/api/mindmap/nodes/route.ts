@@ -3,9 +3,10 @@ import { created, fail } from "@/lib/response";
 import { getAuth } from "@/lib/auth";
 import { ValidationError, NotFoundError, ForbiddenError } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 // POST /api/mindmap/nodes - 新增子节点 M-03-F-02
-export async function POST(req: NextRequest) {
+export const POST = withApiLogger(async (req: NextRequest) => {
   try {
     const { userId } = getAuth(req);
     const body = await req.json();
@@ -60,4 +61,4 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return fail(e);
   }
-}
+});

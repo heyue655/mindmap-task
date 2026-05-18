@@ -3,6 +3,7 @@ import { created, fail } from "@/lib/response";
 import { getAuth } from "@/lib/auth";
 import { ValidationError, NotFoundError } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 /**
  * POST /api/tasks/assign
@@ -11,7 +12,7 @@ import { NextRequest } from "next/server";
  * - 指派者脑图中添加节点，并将节点 ID 存入 TaskAssignee.sourceNodeId
  * - 每个被指派人只收到通知，不自动建节点（需接受后才建）
  */
-export async function POST(req: NextRequest) {
+export const POST = withApiLogger(async (req: NextRequest) => {
   try {
     const { userId } = getAuth(req);
     const body = await req.json();
@@ -158,4 +159,4 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return fail(e);
   }
-}
+});

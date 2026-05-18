@@ -2,9 +2,10 @@ import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/response";
 import { getAuth } from "@/lib/auth";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 // PATCH /api/notifications/read - 标记已读 M-06-F-02
-export async function PATCH(req: NextRequest) {
+export const PATCH = withApiLogger(async (req: NextRequest) => {
   try {
     const { userId } = getAuth(req);
     const body = await req.json().catch(() => ({}));
@@ -23,4 +24,4 @@ export async function PATCH(req: NextRequest) {
   } catch (e) {
     return fail(e);
   }
-}
+});

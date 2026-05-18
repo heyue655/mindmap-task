@@ -3,6 +3,7 @@ import { ok, created, fail } from "@/lib/response";
 import { getAuth } from "@/lib/auth";
 import { ValidationError } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const MONTHS_LABELS   = ["1月","2月","3月","4月","5月","6月","7月","8月","9月","10月","11月","12月"];
@@ -65,7 +66,7 @@ type MindMapTemplate = "yearly" | "blank" | "org" | "project";
  * 自动迁移1：将历史 mindMapId=null 的旧节点，按年份归入自动创建的 MindMap 记录。
  * 自动迁移2：扫描无对应节点的已接受指派任务（含 task.assigneeId 旧字段 + TaskAssignee 表），自动补建节点。
  */
-export async function GET(req: NextRequest) {
+export const GET = withApiLogger(async (req: NextRequest) => {
   try {
     const { userId } = getAuth(req);
 
@@ -163,14 +164,14 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     return fail(e);
   }
-}
+});
 
 /**
  * POST /api/mindmaps
  * 创建新的命名思维导图，并自动初始化 root + 12个月份 + 4个季度节点。
  * Body: { name: string; year: number }
  */
-export async function POST(req: NextRequest) {
+export const POST = withApiLogger(async (req: NextRequest) => {
   try {
     const { userId } = getAuth(req);
     const body = await req.json();
@@ -227,4 +228,4 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return fail(e);
   }
-}
+});

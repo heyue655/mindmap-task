@@ -3,9 +3,10 @@ import { ok, noContent, fail } from "@/lib/response";
 import { getAuth, requireAdmin } from "@/lib/auth";
 import { ValidationError, NotFoundError, parseId } from "@/lib/errors";
 import { NextRequest } from "next/server";
+import { withApiLogger } from "@/lib/withApiLogger"
 
 // PATCH /api/departments/:id - 更新部门（仅管理员） M-08-F-03
-export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const PATCH = withApiLogger(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   try {
     const { userId } = getAuth(req);
     await requireAdmin(userId);
@@ -35,10 +36,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   } catch (e) {
     return fail(e);
   }
-}
+});
 
 // DELETE /api/departments/:id - 删除部门（仅管理员） M-08-F-04
-export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const DELETE = withApiLogger(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   try {
     const { userId } = getAuth(req);
     await requireAdmin(userId);
@@ -61,4 +62,4 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   } catch (e) {
     return fail(e);
   }
-}
+});
