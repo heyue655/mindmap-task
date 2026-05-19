@@ -33,7 +33,7 @@ const STATUS_CONFIG: Record<string, { bg: string; textColor: string; label: stri
   done:        { bg: "#16a34a", textColor: "#ffffff", label: "已完成" },
   in_progress: { bg: "#2563eb", textColor: "#ffffff", label: "进行中" },
   overdue:     { bg: "#dc2626", textColor: "#ffffff", label: "已延期" },
-  paused:      { bg: "#b45309", textColor: "#ffffff", label: "已暂停" },
+  paused:      { bg: "#eab308", textColor: "#1e293b", label: "已暂停" },
   pending:     { bg: "#94a3b8", textColor: "#1e293b", label: "待开始" },
 };
 

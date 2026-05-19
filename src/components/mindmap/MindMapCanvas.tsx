@@ -4,7 +4,7 @@ import dayjs from "dayjs";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   ReactFlow, Background, Controls, MiniMap,
-  useNodesState, useEdgesState, useReactFlow,
+  useNodesState, useEdgesState, useReactFlow, useNodesInitialized,
   Position,
   type Node, type Edge,
 } from "@xyflow/react";
@@ -363,26 +363,78 @@ function computeHiddenIds(rawNodes: any[], collapsedIds: Set<string>): Set<strin
 // ─── 类型 ─────────────────────────────────────────────────────────────────────
 interface ContextMenu { nodeId: string; rawNode: any; x: number; y: number }
 
+// ─── 首次加载初始折叠：按深度规则 ─────────────────────────────────────────────────
+// 所有模板：根(depth1)→二级(depth2)→三级(depth3) 共 3 层可见，depth≥3 且有子节点则折叠。
+// 年度模板额外规则：月份节点（depth2）中，非当月的月份额外折叠（其子节点不可见）。
+// 注意：yearly 模板的树结构为 root→月份/季度（均为 depth2），季度是月份的兄弟节点
+//       而非父节点，故 yearly 与其他模板使用相同的 depth 阈值（3）。
+function computeInitialCollapsedIds(rawNodes: any[], tmpl: string): Set<string> {
+  // 构建父→子映射
+  const childrenOf: Record<number, number[]> = {};
+  rawNodes.forEach((n: any) => {
+    if (n.parentId != null) {
+      if (!childrenOf[n.parentId]) childrenOf[n.parentId] = [];
+      childrenOf[n.parentId].push(n.id);
+    }
+  });
+
+  // BFS 计算每个节点的深度（根节点 depth = 1）
+  const depthMap: Record<number, number> = {};
+  const rootNode = rawNodes.find((n: any) => n.parentId == null);
+  if (!rootNode) return new Set();
+  const queue: Array<{ id: number; depth: number }> = [{ id: rootNode.id, depth: 1 }];
+  while (queue.length > 0) {
+    const { id, depth } = queue.shift()!;
+    depthMap[id] = depth;
+    (childrenOf[id] ?? []).forEach((childId) => queue.push({ id: childId, depth: depth + 1 }));
+  }
+
+  const collapsed = new Set<string>();
+
+  if (tmpl === "yearly") {
+    const currentMonth = new Date().getMonth(); // 0-indexed
+    rawNodes.forEach((n: any) => {
+      if ((childrenOf[n.id]?.length ?? 0) === 0) return; // 叶节点无需折叠
+      // 非当月的月份节点：折叠（其子节点不可见）
+      if (n.type === "month" && n.order !== currentMonth) {
+        collapsed.add(String(n.id));
+        return;
+      }
+      // depth >= 3 且有子节点：折叠，保证最多只展示 3 层
+      const depth = depthMap[n.id] ?? 1;
+      if (depth >= 3) collapsed.add(String(n.id));
+    });
+  } else {
+    // 非年度模板：depth >= 3 且有子节点的折叠（展示 3 层：根→二级→三级）
+    rawNodes.forEach((n: any) => {
+      const depth = depthMap[n.id] ?? 1;
+      if (depth >= 3 && (childrenOf[n.id]?.length ?? 0) > 0) {
+        collapsed.add(String(n.id));
+      }
+    });
+  }
+
+  return collapsed;
+}
+
 // ─── 初始加载后自动聚焦到目标节点 ───────────────────────────────────────────────
-// minZoom=0.75 保证文字可读（React Flow 缩放倍数，1.0=100% 即节点以设计像素尺寸渲染）
-// maxZoom=1.0  防止单节点被放得过大
+// 使用 useNodesInitialized 等待 ReactFlow 完成所有节点的 DOM 测量后再调用 fitView，
+// 避免 setTimeout 固定延迟在慢机器/节点多时不可靠的问题。
 function AutoFitView({ targetIds }: { targetIds: string[] }) {
   const { fitView } = useReactFlow();
+  const nodesInitialized = useNodesInitialized();
   const fittedRef = useRef(false);
   useEffect(() => {
-    if (targetIds.length === 0 || fittedRef.current) return;
+    if (targetIds.length === 0 || fittedRef.current || !nodesInitialized) return;
     fittedRef.current = true;
-    // small delay so React Flow has rendered the nodes
-    setTimeout(() => {
-      fitView({
-        nodes: targetIds.map((id) => ({ id })),
-        padding: 0.4,
-        minZoom: 0.75,
-        maxZoom: 1.0,
-        duration: 600,
-      });
-    }, 80);
-  }, [targetIds]);
+    fitView({
+      nodes: targetIds.map((id) => ({ id })),
+      padding: 0.4,
+      minZoom: 0.75,
+      maxZoom: 1.0,
+      duration: 600,
+    });
+  }, [targetIds, nodesInitialized, fitView]);
   return null;
 }
 
@@ -676,21 +728,14 @@ export default function MindMapCanvas({ year, mindMapId }: { year: number; mindM
     if (rawNodes.length === 0) return;
     const tmpl = templateRef.current;
 
-    // ── 首次加载：初始化折叠状态（必须在 buildFlowData 之前计算） ──
+    // ── 首次加载：按深度规则初始化折叠状态（必须在 buildFlowData 之前计算） ──
     let effectiveCollapsed = collapsedIdsRef.current;
     if (isInitialLoadRef.current) {
       isInitialLoadRef.current = false;
-      if (tmpl === "yearly") {
-        const currentMonth = new Date().getMonth(); // 0-indexed
-        const toCollapse = new Set<string>(
-          rawNodes
-            .filter((n: any) => n.type === "month" && n.order !== currentMonth)
-            .map((n: any) => String(n.id)),
-        );
-        effectiveCollapsed = toCollapse;
-        collapsedIdsRef.current = toCollapse;
-        setCollapsedIds(toCollapse);
-      }
+      const toCollapse = computeInitialCollapsedIds(rawNodes, tmpl);
+      effectiveCollapsed = toCollapse;
+      collapsedIdsRef.current = toCollapse;
+      setCollapsedIds(toCollapse);
     }
 
     const { nodes: built, edges: builtE } = buildFlowData(rawNodes, tmpl, effectiveCollapsed);
@@ -1021,8 +1066,6 @@ export default function MindMapCanvas({ year, mindMapId }: { year: number; mindM
           onNodeDrag={onNodeDrag}
           onNodeDragStop={onNodeDragStop}
           onPaneClick={closeContextMenu}
-          fitView
-          fitViewOptions={{ padding: 0.2 }}
           nodeOrigin={[0.5, 0.5]}
           minZoom={0.3}
           maxZoom={2}

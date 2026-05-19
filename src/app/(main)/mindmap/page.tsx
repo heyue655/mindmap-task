@@ -348,6 +348,46 @@ export default function MindMapPage() {
   // 当前导图的年份（用于甘特图年度轴）
   const currentYear = mindMaps.find((m) => m.id === selectedMindMapId)?.year ?? new Date().getFullYear();
 
+  // 甘特图分享
+  const [sharing, setSharing] = useState(false);
+
+  async function handleShareGantt() {
+    if (!selectedMindMapId) return;
+    setSharing(true);
+    let url = "";
+    try {
+      const res = await api.post("/share/gantt/generate", { mindMapId: selectedMindMapId });
+      const token = res.data.data?.token as string;
+      url = `${window.location.origin}/share/gantt/${token}`;
+    } catch {
+      toast.error("生成分享链接失败，请重试");
+      setSharing(false);
+      return;
+    }
+
+    // 复制到剪贴板（兼容 HTTP 非安全上下文）
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        // fallback：execCommand（兼容旧浏览器 / HTTP 环境）
+        const el = document.createElement("textarea");
+        el.value = url;
+        el.style.cssText = "position:fixed;opacity:0;pointer-events:none";
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand("copy");
+        document.body.removeChild(el);
+      }
+      toast.success("分享链接已复制到剪贴板");
+    } catch {
+      // 剪贴板彻底不可用时，直接展示链接让用户手动复制
+      toast.info(`分享链接：${url}`);
+    } finally {
+      setSharing(false);
+    }
+  }
+
   // ── 加载导图列表 ──
   const fetchMindMaps = useCallback(async () => {
     try {
@@ -587,6 +627,20 @@ export default function MindMapPage() {
             甘特图
           </button>
         </div>
+
+        {/* 分享按钮（仅甘特图视图显示） */}
+        {viewMode === "gantt" && (
+          <button
+            onClick={handleShareGantt}
+            disabled={sharing}
+            className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 hover:border-blue-400 hover:text-blue-600 transition-colors shrink-0 disabled:opacity-50"
+          >
+            <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+            </svg>
+            {sharing ? "生成中…" : "分享"}
+          </button>
+        )}
       </div>
 
       {/* ── 内容区 ── */}
